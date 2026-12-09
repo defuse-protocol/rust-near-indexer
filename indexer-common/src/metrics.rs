@@ -1,8 +1,4 @@
-use actix_web::{App, Error, HttpResponse, HttpServer, Responder, dev::ServiceRequest, get};
-use actix_web_httpauth::{
-    extractors::basic::{BasicAuth, Config},
-    middleware::HttpAuthentication,
-};
+use actix_web::{App, HttpResponse, HttpServer, Responder, get};
 
 use prometheus::{Encoder, IntCounter, IntGauge, IntGaugeVec, Opts};
 
@@ -88,30 +84,10 @@ lazy_static! {
     ).unwrap();
 }
 
-/// Spawn the metrics HTTP server using settings from `CommonConfig`.
+/// Spawn the metrics HTTP server using settings from `CommonConfig`. The server has no auth:
+/// indexers are only reachable from the internal network.
 pub fn spawn_metrics_server(common: &crate::config::CommonConfig) -> anyhow::Result<()> {
-    match (
-        &common.metrics_basic_auth_user,
-        &common.metrics_basic_auth_password,
-    ) {
-        (Some(user), Some(password)) => {
-            tracing::info!(
-                target: crate::config::INDEXER,
-                "Metrics server basic auth is enabled"
-            );
-            tokio::spawn(init_server_with_basic_auth(
-                common.metrics_server_port,
-                (user.clone(), password.clone()),
-            )?);
-        }
-        _ => {
-            tracing::info!(
-                target: crate::config::INDEXER,
-                "Metrics server basic auth is disabled"
-            );
-            tokio::spawn(init_server(common.metrics_server_port)?);
-        }
-    }
+    tokio::spawn(init_server(common.metrics_server_port)?);
     Ok(())
 }
 
@@ -145,58 +121,13 @@ async fn get_metrics() -> impl Responder {
 pub fn init_server(port: u16) -> anyhow::Result<actix_web::dev::Server> {
     tracing::info!(
         target: crate::config::INDEXER,
-        "Starting metrics server on http://0.0.0.0:{port}/metrics (no auth)"
+        "Starting metrics server on http://0.0.0.0:{port}/metrics"
     );
     let server = HttpServer::new(|| App::new().service(get_metrics))
         .bind(("0.0.0.0", port))?
         .disable_signals()
         .workers(2)
         .run();
-
-    Ok(server)
-}
-
-pub fn init_server_with_basic_auth(
-    port: u16,
-    basic_auth: (String, String),
-) -> anyhow::Result<actix_web::dev::Server> {
-    tracing::info!(
-        target: crate::config::INDEXER,
-        "Starting metrics server on http://0.0.0.0:{port}/metrics (with basic auth)"
-    );
-
-    async fn basic_auth_validator(
-        req: ServiceRequest,
-        credentials: BasicAuth,
-        expected: &(String, String),
-    ) -> Result<ServiceRequest, (Error, ServiceRequest)> {
-        if credentials.user_id() == expected.0 && credentials.password().unwrap_or("") == expected.1
-        {
-            Ok(req)
-        } else {
-            let config = Config::default();
-            Err((
-                actix_web_httpauth::extractors::AuthenticationError::from(config).into(),
-                req,
-            ))
-        }
-    }
-
-    let creds = basic_auth.clone();
-
-    let server = HttpServer::new(move || {
-        let value = creds.clone();
-        let auth = HttpAuthentication::basic(move |req, credentials| {
-            let value = value.clone();
-            async move { basic_auth_validator(req, credentials, &value).await }
-        });
-
-        App::new().service(get_metrics).wrap(auth)
-    })
-    .bind(("0.0.0.0", port))?
-    .disable_signals()
-    .workers(2)
-    .run();
 
     Ok(server)
 }

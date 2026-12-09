@@ -1,5 +1,5 @@
 use crate::config::AppConfig;
-use clickhouse::{Client, Row};
+use clickhouse::{Client, RowOwned, RowWrite};
 
 const SAVE_ATTEMPTS: usize = 10;
 
@@ -9,6 +9,11 @@ pub fn init_clickhouse_client(config: &AppConfig) -> Client {
         .with_user(&config.clickhouse_user)
         .with_password(&config.clickhouse_password)
         .with_database(&config.clickhouse_database)
+        // clickhouse >= 0.14 validates rows against the table schema by default. Our row
+        // structs write `block_timestamp: u64` into `DateTime64(9)` columns, which validation
+        // rejects (it only accepts `i64` there), so every insert would fail. Keep the
+        // pre-0.14 plain RowBinary behavior.
+        .with_validation(false)
 }
 
 /// Gets the last stored block_height from transactions table
@@ -44,10 +49,10 @@ pub async fn get_last_height_events(client: &Client) -> Result<u64, clickhouse::
     skip(client, rows),
     fields(table = table, rows_count = rows.len())
 )]
-pub async fn insert_rows(
+pub async fn insert_rows<T: RowOwned + RowWrite>(
     client: &Client,
     table: &str,
-    rows: &[impl Row + serde::Serialize],
+    rows: &[T],
 ) -> anyhow::Result<()> {
     // Starts at 250ms
     // Doubles with each attempt (250ms → 500ms → 1s → 2s, etc.)
@@ -76,10 +81,10 @@ pub async fn insert_rows(
     skip(client, rows),
     fields(table = table, rows_count = rows.len())
 )]
-async fn try_insert_rows(
+async fn try_insert_rows<T: RowOwned + RowWrite>(
     client: &Client,
     table: &str,
-    rows: &[impl Row + serde::Serialize],
+    rows: &[T],
 ) -> anyhow::Result<()> {
     tracing::debug!(
         target: indexer_common::config::INDEXER,
@@ -90,9 +95,9 @@ async fn try_insert_rows(
     if rows.is_empty() {
         return Ok(());
     }
-    let mut inserter = client.inserter(table)?;
+    let mut inserter = client.inserter::<T>(table);
     for row in rows {
-        inserter.write(row)?;
+        inserter.write(row).await?;
     }
     inserter.end().await?;
     Ok(())
