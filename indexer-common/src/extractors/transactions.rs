@@ -87,7 +87,8 @@ async fn parse_transaction(
     receipts_cache_arc: cache::ReceiptsCacheArc,
     accounts_of_interest: &[&str],
 ) -> Option<types::TransactionRow> {
-    let transaction_hash = tx.transaction.hash.to_string();
+    // `id()` is the hash for a signed tx and the unique outcome id for an external call.
+    let transaction_hash = tx.transaction.id().to_string();
     let converted_into_receipt_id = tx
         .outcome
         .execution_outcome
@@ -107,11 +108,18 @@ async fn parse_transaction(
         )
         .await;
 
+    // External calls (nearcore 2.15+) have no signer or actions: only the receipt mapping above
+    // is recorded for them, no TransactionRow.
+    let Some(signed) = tx.transaction.as_signed() else {
+        tracing::debug!(
+            target: crate::config::INDEXER,
+            "skipping TransactionRow for external call {transaction_hash}"
+        );
+        return None;
+    };
+
     if crate::any_account_id_of_interest(
-        &[
-            tx.transaction.signer_id.as_str(),
-            tx.transaction.receiver_id.as_str(),
-        ],
+        &[signed.signer_id.as_str(), signed.receiver_id.as_str()],
         accounts_of_interest,
     ) {
         Some(types::TransactionRow {
@@ -119,10 +127,10 @@ async fn parse_transaction(
             block_timestamp,
             block_hash: block_hash.clone(),
             transaction_hash,
-            signer_id: tx.transaction.signer_id.to_string(),
-            receiver_id: tx.transaction.receiver_id.to_string(),
+            signer_id: signed.signer_id.to_string(),
+            receiver_id: signed.receiver_id.to_string(),
             actions: serde_json::to_string(
-                &tx.transaction
+                &signed
                     .actions
                     .iter()
                     .filter_map(|a| types::Action::try_from(a).ok())
@@ -182,11 +190,10 @@ async fn parse_transaction_execution_outcome(
     block_hash: String,
     accounts_of_interest: &[&str],
 ) -> Option<types::ExecutionOutcomeRow> {
+    // Match the TransactionRow logic: external calls get no transaction-level rows.
+    let signed = tx.transaction.as_signed()?;
     if crate::any_account_id_of_interest(
-        &[
-            tx.transaction.signer_id.as_str(),
-            tx.transaction.receiver_id.as_str(),
-        ],
+        &[signed.signer_id.as_str(), signed.receiver_id.as_str()],
         accounts_of_interest,
     ) {
         Some(types::ExecutionOutcomeRow {
@@ -195,7 +202,7 @@ async fn parse_transaction_execution_outcome(
             block_hash: block_hash.clone(),
             execution_outcome_id: tx.outcome.execution_outcome.id.to_string(),
             executor_id: tx.outcome.execution_outcome.outcome.executor_id.to_string(),
-            parent_transaction_hash: Some(tx.transaction.hash.to_string()),
+            parent_transaction_hash: Some(signed.hash.to_string()),
             status: parse_status(tx.outcome.execution_outcome.outcome.status.clone()),
             gas_burnt: tx.outcome.execution_outcome.outcome.gas_burnt.as_gas(),
             tokens_burnt: tx
