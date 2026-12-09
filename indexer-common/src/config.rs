@@ -32,14 +32,6 @@ pub struct CommonConfig {
     #[clap(long, env = "METRICS_SERVER_PORT", default_value = "8080")]
     pub metrics_server_port: u16,
 
-    /// Metrics server basic auth username (env: METRICS_USER)
-    #[clap(long, env = "METRICS_USER", requires = "metrics_basic_auth_password")]
-    pub metrics_basic_auth_user: Option<String>,
-
-    /// Metrics server basic auth password (env: METRICS_PASSWORD)
-    #[clap(long, env = "METRICS_PASSWORD", requires = "metrics_basic_auth_user")]
-    pub metrics_basic_auth_password: Option<String>,
-
     /// OpenTelemetry OTLP endpoint for trace export (env: OTEL_EXPORTER_OTLP_ENDPOINT)
     #[clap(long, env = "OTEL_EXPORTER_OTLP_ENDPOINT")]
     pub otel_endpoint: Option<String>,

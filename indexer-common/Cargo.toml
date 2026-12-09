@@ -10,7 +10,6 @@ path = "src/lib.rs"
 
 [dependencies]
 actix-web.workspace = true
-actix-web-httpauth.workspace = true
 anyhow.workspace = true
 blocksapi.workspace = true
 clap.workspace = true
