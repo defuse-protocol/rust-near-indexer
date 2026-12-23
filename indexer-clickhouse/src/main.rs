@@ -4,6 +4,7 @@ mod handlers;
 
 use std::time::Duration;
 
+use aws_config::timeout::TimeoutConfig;
 use clap::Parser;
 
 use blocksapi::near_indexer_primitives::StreamerMessage;
@@ -239,6 +240,19 @@ async fn build_lake_config(
         // Build a custom S3 config with the custom endpoint for GCS S3-compatible access
         let aws_config = aws_config::from_env()
             .region(aws_config::Region::new(config.lake_s3_region.clone()))
+            // The SDK's defaults set only a connect timeout, so a connection
+            // that dies without a RST hangs the Lake stream forever while the
+            // process looks healthy (both pinet indexers, 2026-12-23, ~4.5h).
+            // With these, a stuck request fails: Lake retries a failed
+            // listing every 1s, and a failed block fetch ends the Lake
+            // stream, which the main loop reconnects from the last height.
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(5))
+                    .operation_attempt_timeout(Duration::from_secs(30))
+                    .operation_timeout(Duration::from_secs(90))
+                    .build(),
+            )
             .load()
             .await;
         let s3_config = aws_sdk_s3::config::Builder::from(&aws_config)
