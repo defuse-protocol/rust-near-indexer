@@ -33,8 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `LAKE_S3_ENDPOINT` had only the SDK's default connect timeout, so a
   connection that died without a RST blocked the stream forever with the
   process still up (both Pinet indexers, 2026-12-23, ~4.5h behind). It now
-  has a 5s connect, 30s per-attempt and 90s per-operation timeout; a timed-out
-  block fetch ends the Lake stream and the main loop reconnects.
+  has a 5s connect, 30s per-attempt and 90s per-operation timeout, with or
+  without a custom endpoint. A timed-out attempt is retried in place by Lake
+  on a new connection (logged at debug only), not by a stream restart.
 - **Lake data source (`DATA_SOURCE=lake`, used for Pinet) works again.** It
   had been disabled with a hard `bail!` since 0.5.0, because
   `near-lake-framework` 0.7 is still on `near-indexer-primitives` 0.34 while

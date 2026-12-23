@@ -229,38 +229,36 @@ async fn build_lake_config(
     config: &AppConfig,
     start_block: u64,
 ) -> anyhow::Result<near_lake_framework::LakeConfig> {
-    let mut builder = near_lake_framework::LakeConfigBuilder::default()
+    // We build the S3 client ourselves on both paths, for the timeouts. The
+    // SDK's defaults set only a connect timeout, so a connection that dies
+    // without a RST hung the Lake stream forever while the process looked
+    // healthy (both pinet indexers, 2026-12-23, ~4.5h). With these, a stuck
+    // attempt fails and Lake retries it in place on a new connection: listings
+    // every 1s, block and shard fetches at once (logged at debug only).
+    let aws_config = aws_config::from_env()
+        .region(aws_config::Region::new(config.lake_s3_region.clone()))
+        .timeout_config(
+            TimeoutConfig::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .operation_attempt_timeout(Duration::from_secs(30))
+                .operation_timeout(Duration::from_secs(90))
+                .build(),
+        )
+        .load()
+        .await;
+    let mut s3_config = aws_sdk_s3::config::Builder::from(&aws_config);
+    if let Some(endpoint) = &config.lake_s3_endpoint {
+        // GCS through its S3-compatible API.
+        s3_config = s3_config.endpoint_url(endpoint).force_path_style(true);
+    }
+
+    let builder = near_lake_framework::LakeConfigBuilder::default()
         .s3_bucket_name(config.lake_s3_bucket.as_ref().ok_or_else(|| {
             anyhow::anyhow!("LAKE_S3_BUCKET is required when data_source is lake")
         })?)
         .s3_region_name(&config.lake_s3_region)
+        .s3_config(s3_config.build())
         .start_block_height(start_block);
-
-    if let Some(endpoint) = &config.lake_s3_endpoint {
-        // Build a custom S3 config with the custom endpoint for GCS S3-compatible access
-        let aws_config = aws_config::from_env()
-            .region(aws_config::Region::new(config.lake_s3_region.clone()))
-            // The SDK's defaults set only a connect timeout, so a connection
-            // that dies without a RST hangs the Lake stream forever while the
-            // process looks healthy (both pinet indexers, 2026-12-23, ~4.5h).
-            // With these, a stuck request fails: Lake retries a failed
-            // listing every 1s, and a failed block fetch ends the Lake
-            // stream, which the main loop reconnects from the last height.
-            .timeout_config(
-                TimeoutConfig::builder()
-                    .connect_timeout(Duration::from_secs(5))
-                    .operation_attempt_timeout(Duration::from_secs(30))
-                    .operation_timeout(Duration::from_secs(90))
-                    .build(),
-            )
-            .load()
-            .await;
-        let s3_config = aws_sdk_s3::config::Builder::from(&aws_config)
-            .endpoint_url(endpoint)
-            .force_path_style(true)
-            .build();
-        builder = builder.s3_config(s3_config);
-    }
 
     builder
         .build()
