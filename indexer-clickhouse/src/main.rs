@@ -19,7 +19,7 @@ use indexer_common::metrics;
 /// stays warm; large enough that we don't hammer the upstream on a real outage.
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
 
-/// Buffer between the Lake streamer and the 0.34 → 0.37 conversion task. Lake
+/// Buffer between the Lake streamer and the JSON round-trip task. Lake
 /// already preloads blocks on its own side, so this only needs to absorb jitter.
 const LAKE_CONVERTED_BUFFER: usize = 100;
 
@@ -169,7 +169,7 @@ async fn main() -> anyhow::Result<()> {
                         "Producer task finished unexpectedly; reconnecting"
                     ),
                     // Deterministic, so reconnecting would retry the same block forever.
-                    // Both the Lake 0.34 → 0.37 conversion and a malformed Lake block
+                    // Both the Lake JSON round-trip and a malformed Lake block
                     // land here.
                     Ok(Err(e)) if e.is::<serde_json::Error>() => {
                         return Err(e.context("Failed to decode block from the stream"));
@@ -196,11 +196,11 @@ async fn main() -> anyhow::Result<()> {
 
 /// Lake streamer adapted to the `StreamerMessage` type the handlers use.
 ///
-/// `near-lake-framework` 0.7 is pinned to `near-indexer-primitives` 0.34, while
-/// `blocksapi` (and so our handlers) are on 0.37. The two `StreamerMessage` types
-/// are distinct to the compiler but share the same serde shape (Lake reads blocks
-/// as JSON in the first place), so each block goes through a JSON round-trip.
-/// Drop this once near-lake-framework ships on the same primitives as blocksapi.
+/// Until Dec 2026 our near-lake-framework fork was on `near-indexer-primitives`
+/// 0.34 and `blocksapi` on 0.37, so each block went through a JSON round-trip
+/// between the two `StreamerMessage` types. Both are on 0.39 now (one type in
+/// Cargo.lock), so the round-trip is a no-op kept only to ship the 0.39 fix
+/// without other changes: drop it in a follow-up and return Lake's stream.
 fn lake_streamer(
     lake_config: near_lake_framework::LakeConfig,
 ) -> (
