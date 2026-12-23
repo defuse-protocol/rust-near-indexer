@@ -22,7 +22,7 @@ indexer-common.workspace = true
 # every indexer VM then needs installed (data-ops DAT-274). Upstream Lake is
 # deprecated and won't release a TLS switch, so we pin our fork: 0.7.x plus a
 # `rustls-tls` feature. Lake bumps (near-indexer-primitives) now happen there.
-near-lake-framework = { git = "https://github.com/khorolets/near-lake-framework-rs", branch = "fix/reqwest-rustls", default-features = false, features = ["rustls-tls"] }
+near-lake-framework = { git = "https://github.com/khorolets/near-lake-framework-rs", branch = "fix/primitives-0.39", default-features = false, features = ["rustls-tls"] }
 serde.workspace = true
 serde_json.workspace = true
 indexer-primitives = { workspace = true, features = ["clickhouse"] }

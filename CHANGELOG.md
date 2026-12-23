@@ -29,6 +29,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Pinet indexing stalled at block 118126212** (2026-12-23). Our
+  near-lake-framework fork was on `near-indexer-primitives` 0.34, which can't
+  decode the `GlobalContractDistribution` receipt newer nearcore writes
+  (`GlobalContractIdentifier` is `{"hash": …}` since 0.39). Lake retried the
+  block forever, logging only at debug, so the process stayed up and restarts
+  resumed at the same block. The fork is on 0.39 now (branch
+  `fix/primitives-0.39`), the same version as `blocksapi`.
 - **Lake stream no longer hangs on a dead connection.** The S3 client for
   `LAKE_S3_ENDPOINT` had only the SDK's default connect timeout, so a
   connection that died without a RST blocked the stream forever with the
